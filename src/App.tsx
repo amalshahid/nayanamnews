@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AdminDashboard } from './components/AdminDashboard';
 import { AdminLoginGate } from './components/AdminLoginGate';
 import { ArticleView } from './components/ArticleView';
@@ -31,6 +31,25 @@ import {
   INITIAL_PHOTOS,
   INITIAL_SETTINGS,
 } from './data/seed';
+import {
+  apiAddAd,
+  apiAddBreaking,
+  apiAddPhoto,
+  apiClearContent,
+  apiDeleteAd,
+  apiDeleteArticle,
+  apiDeleteBreaking,
+  apiDeleteEnquiry,
+  apiDeletePhoto,
+  apiGetAdminData,
+  apiGetPublicData,
+  apiLogoutAdmin,
+  apiSaveArticle,
+  apiSaveSettings,
+  apiSaveTranslations,
+  apiSubmitEnquiry,
+  apiToggleAd,
+} from './lib/api';
 import type {
   AdEnquiry,
   AdItem,
@@ -44,13 +63,6 @@ import type {
 
 const STORAGE_LANG = 'nayanam_lang';
 const STORAGE_SAVED = 'nayanam_saved_slugs_v3';
-const STORAGE_ARTICLES = 'nayanam_articles_v3';
-const STORAGE_BREAKING = 'nayanam_breaking_v3';
-const STORAGE_PHOTOS = 'nayanam_photos_v3';
-const STORAGE_ADS = 'nayanam_ads_v3';
-const STORAGE_ENQUIRIES = 'nayanam_enquiries_v3';
-const STORAGE_SETTINGS = 'nayanam_settings_v3';
-const SESSION_ADMIN_AUTH = 'nayanam_admin_unlocked';
 
 function parseHashRoute(hash: string): Route {
   const raw = (hash || '#/').replace(/^#/, '') || '/';
@@ -98,43 +110,63 @@ export default function App() {
     }
   });
 
-  const [articles, setArticles] = useState<Article[]>(() =>
-    loadJson<Article[]>(STORAGE_ARTICLES, INITIAL_ARTICLES)
-  );
-  const [breaking, setBreaking] = useState<BreakingItem[]>(() =>
-    loadJson<BreakingItem[]>(STORAGE_BREAKING, INITIAL_BREAKING)
-  );
-  const [photos, setPhotos] = useState<PhotoItem[]>(() =>
-    loadJson<PhotoItem[]>(STORAGE_PHOTOS, INITIAL_PHOTOS)
-  );
-  const [ads, setAds] = useState<AdItem[]>(() => loadJson<AdItem[]>(STORAGE_ADS, INITIAL_ADS));
-  const [enquiries, setEnquiries] = useState<AdEnquiry[]>(() =>
-    loadJson<AdEnquiry[]>(STORAGE_ENQUIRIES, INITIAL_ENQUIRIES)
-  );
-  const [settings, setSettings] = useState<SiteSettings>(() =>
-    loadJson<SiteSettings>(STORAGE_SETTINGS, INITIAL_SETTINGS)
-  );
+  const [articles, setArticles] = useState<Article[]>(INITIAL_ARTICLES);
+  const [breaking, setBreaking] = useState<BreakingItem[]>(INITIAL_BREAKING);
+  const [photos, setPhotos] = useState<PhotoItem[]>(INITIAL_PHOTOS);
+  const [ads, setAds] = useState<AdItem[]>(INITIAL_ADS);
+  const [enquiries, setEnquiries] = useState<AdEnquiry[]>(INITIAL_ENQUIRIES);
+  const [settings, setSettings] = useState<SiteSettings>(INITIAL_SETTINGS);
   const [savedSlugs, setSavedSlugs] = useState<string[]>(() =>
     loadJson<string[]>(STORAGE_SAVED, [])
   );
 
   const [route, setRoute] = useState<Route>(() => parseHashRoute(window.location.hash));
-  const [adminUnlocked, setAdminUnlocked] = useState<boolean>(() => {
-    try {
-      return window.sessionStorage.getItem(SESSION_ADMIN_AUTH) === '1';
-    } catch {
-      return false;
-    }
-  });
+  const [loadingPublic, setLoadingPublic] = useState(true);
+  // Session token is kept exclusively in React memory (never persisted in localStorage/sessionStorage)
+  const [adminToken, setAdminToken] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
-  const persistJson = (key: string, value: unknown) => {
+  const loadPublicData = useCallback(async () => {
+    setLoadingPublic(true);
     try {
-      window.localStorage.setItem(key, JSON.stringify(value));
-    } catch {
-      setToast('Storage is full in this browser. Remove older large images to save more.');
+      const data = await apiGetPublicData();
+      setArticles(data.articles);
+      setBreaking(data.breaking);
+      setPhotos(data.photos);
+      setAds(data.ads);
+      setSettings(data.settings);
+    } catch (err) {
+      setToast(err instanceof Error ? err.message : 'Could not load content from database.');
+    } finally {
+      setLoadingPublic(false);
     }
-  };
+  }, []);
+
+  const loadAdminData = useCallback(async (token: string) => {
+    try {
+      const data = await apiGetAdminData(token);
+      setArticles(data.articles);
+      setBreaking(data.breaking);
+      setPhotos(data.photos);
+      setAds(data.ads);
+      setEnquiries(data.enquiries);
+      setSettings(data.settings);
+    } catch (err) {
+      setAdminToken(null);
+      setEnquiries([]);
+      setToast(err instanceof Error ? err.message : 'Session expired. Please sign in again.');
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadPublicData();
+  }, [loadPublicData]);
+
+  useEffect(() => {
+    if (route.name === 'admin' && adminToken) {
+      void loadAdminData(adminToken);
+    }
+  }, [route.name, adminToken, loadAdminData]);
 
   useEffect(() => {
     const meta = getLangMeta(lang);
@@ -148,31 +180,11 @@ export default function App() {
   }, [lang, route.name]);
 
   useEffect(() => {
-    persistJson(STORAGE_ARTICLES, articles);
-  }, [articles]);
-
-  useEffect(() => {
-    persistJson(STORAGE_BREAKING, breaking);
-  }, [breaking]);
-
-  useEffect(() => {
-    persistJson(STORAGE_PHOTOS, photos);
-  }, [photos]);
-
-  useEffect(() => {
-    persistJson(STORAGE_ADS, ads);
-  }, [ads]);
-
-  useEffect(() => {
-    persistJson(STORAGE_ENQUIRIES, enquiries);
-  }, [enquiries]);
-
-  useEffect(() => {
-    persistJson(STORAGE_SETTINGS, settings);
-  }, [settings]);
-
-  useEffect(() => {
-    persistJson(STORAGE_SAVED, savedSlugs);
+    try {
+      window.localStorage.setItem(STORAGE_SAVED, JSON.stringify(savedSlugs));
+    } catch {
+      // Ignore storage errors
+    }
   }, [savedSlugs]);
 
   useEffect(() => {
@@ -186,7 +198,7 @@ export default function App() {
 
   useEffect(() => {
     if (!toast) return;
-    const timer = window.setTimeout(() => setToast(null), 3000);
+    const timer = window.setTimeout(() => setToast(null), 3200);
     return () => window.clearTimeout(timer);
   }, [toast]);
 
@@ -262,18 +274,23 @@ export default function App() {
     return [...sameCat, ...others].slice(0, 3);
   }, [publicArticles, currentArticle]);
 
+  const handleAdminError = (err: unknown, fallback: string) => {
+    const msg = err instanceof Error ? err.message : fallback;
+    if (msg.toLowerCase().includes('unauthorized')) {
+      setAdminToken(null);
+      setEnquiries([]);
+    }
+    setToast(msg);
+  };
+
   if (route.name === 'admin') {
-    if (!adminUnlocked) {
+    if (!adminToken) {
       return (
         <AdminLoginGate
           siteTitle={settings.siteTitle}
-          onSuccess={() => {
-            setAdminUnlocked(true);
-            try {
-              window.sessionStorage.setItem(SESSION_ADMIN_AUTH, '1');
-            } catch {
-              // Ignore session storage errors
-            }
+          onAuthenticated={(token) => {
+            setAdminToken(token);
+            setToast('Signed in to Newsroom');
           }}
           onBack={() => navigate('#/')}
         />
@@ -289,76 +306,150 @@ export default function App() {
           enquiries={enquiries}
           breaking={breaking}
           settings={settings}
-          onSaveArticle={(record) => {
-            setArticles((prev) => {
-              const exists = prev.some((item) => item.id === record.id);
-              return exists
-                ? prev.map((item) => (item.id === record.id ? record : item))
-                : [record, ...prev];
-            });
-            setToast('Article saved');
-          }}
-          onDeleteArticle={(id) => {
-            setArticles((prev) => prev.filter((item) => item.id !== id));
-            setToast('Article deleted');
-          }}
-          onAddPhoto={(photo) => {
-            setPhotos((prev) => [photo, ...prev]);
-            setToast('Photo added');
-          }}
-          onDeletePhoto={(id) => {
-            setPhotos((prev) => prev.filter((item) => item.id !== id));
-            setToast('Photo removed');
-          }}
-          onAddAd={(ad) => {
-            setAds((prev) => [ad, ...prev]);
-            setToast('Advertisement added');
-          }}
-          onToggleAd={(id) =>
-            setAds((prev) =>
-              prev.map((ad) => (ad.id === id ? { ...ad, active: !ad.active } : ad))
-            )
-          }
-          onDeleteAd={(id) => setAds((prev) => prev.filter((ad) => ad.id !== id))}
-          onDeleteEnquiry={(id) =>
-            setEnquiries((prev) => prev.filter((item) => item.id !== id))
-          }
-          onAddBreaking={(item) => {
-            setBreaking((prev) => [item, ...prev]);
-            setToast('Breaking flash added');
-          }}
-          onDeleteBreaking={(id) =>
-            setBreaking((prev) => prev.filter((item) => item.id !== id))
-          }
-          onSaveTranslations={(id, nextTitle) => {
-            setArticles((prev) =>
-              prev.map((art) => (art.id === id ? { ...art, title: nextTitle } : art))
-            );
-            setToast('Translations saved');
-          }}
-          onUpdateSettings={(next) => {
-            setSettings(next);
-            setLang(next.defaultLang);
-            setToast('Settings updated');
-          }}
-          onResetDefaults={() => {
-            setArticles(INITIAL_ARTICLES);
-            setBreaking(INITIAL_BREAKING);
-            setPhotos(INITIAL_PHOTOS);
-            setAds(INITIAL_ADS);
-            setEnquiries(INITIAL_ENQUIRIES);
-            setSavedSlugs([]);
-            setToast('All uploaded data cleared');
-          }}
-          onExitToSite={() => navigate('#/')}
-          onSignOut={() => {
-            setAdminUnlocked(false);
+          onSaveArticle={async (record) => {
             try {
-              window.sessionStorage.removeItem(SESSION_ADMIN_AUTH);
-            } catch {
-              // Ignore session storage errors
+              const saved = await apiSaveArticle(adminToken, record);
+              setArticles((prev) => {
+                const exists = prev.some((item) => item.id === saved.id);
+                return exists
+                  ? prev.map((item) => (item.id === saved.id ? saved : item))
+                  : [saved, ...prev];
+              });
+              setToast('Article saved to database');
+            } catch (err) {
+              handleAdminError(err, 'Could not save article.');
+            }
+          }}
+          onDeleteArticle={async (id) => {
+            try {
+              await apiDeleteArticle(adminToken, id);
+              setArticles((prev) => prev.filter((item) => item.id !== id));
+              setToast('Article deleted');
+            } catch (err) {
+              handleAdminError(err, 'Could not delete article.');
+            }
+          }}
+          onAddPhoto={async (photo) => {
+            try {
+              const saved = await apiAddPhoto(adminToken, photo);
+              setPhotos((prev) => [saved, ...prev]);
+              setToast('Photo saved to database');
+            } catch (err) {
+              handleAdminError(err, 'Could not save photo.');
+            }
+          }}
+          onDeletePhoto={async (id) => {
+            try {
+              await apiDeletePhoto(adminToken, id);
+              setPhotos((prev) => prev.filter((item) => item.id !== id));
+              setToast('Photo removed');
+            } catch (err) {
+              handleAdminError(err, 'Could not remove photo.');
+            }
+          }}
+          onAddAd={async (ad) => {
+            try {
+              const saved = await apiAddAd(adminToken, ad);
+              setAds((prev) => [saved, ...prev]);
+              setToast('Advertisement saved');
+            } catch (err) {
+              handleAdminError(err, 'Could not save advertisement.');
+            }
+          }}
+          onToggleAd={async (id) => {
+            const target = ads.find((ad) => ad.id === id);
+            if (!target) return;
+            const nextActive = !target.active;
+            try {
+              await apiToggleAd(adminToken, id, nextActive);
+              setAds((prev) =>
+                prev.map((ad) => (ad.id === id ? { ...ad, active: nextActive } : ad))
+              );
+            } catch (err) {
+              handleAdminError(err, 'Could not update advertisement.');
+            }
+          }}
+          onDeleteAd={async (id) => {
+            try {
+              await apiDeleteAd(adminToken, id);
+              setAds((prev) => prev.filter((ad) => ad.id !== id));
+            } catch (err) {
+              handleAdminError(err, 'Could not delete advertisement.');
+            }
+          }}
+          onDeleteEnquiry={async (id) => {
+            try {
+              await apiDeleteEnquiry(adminToken, id);
+              setEnquiries((prev) => prev.filter((item) => item.id !== id));
+            } catch (err) {
+              handleAdminError(err, 'Could not remove enquiry.');
+            }
+          }}
+          onAddBreaking={async (item) => {
+            try {
+              const saved = await apiAddBreaking(adminToken, item);
+              setBreaking((prev) => [saved, ...prev]);
+              setToast('Breaking flash added');
+            } catch (err) {
+              handleAdminError(err, 'Could not add breaking flash.');
+            }
+          }}
+          onDeleteBreaking={async (id) => {
+            try {
+              await apiDeleteBreaking(adminToken, id);
+              setBreaking((prev) => prev.filter((item) => item.id !== id));
+            } catch (err) {
+              handleAdminError(err, 'Could not delete breaking flash.');
+            }
+          }}
+          onSaveTranslations={async (id, nextTitle) => {
+            try {
+              await apiSaveTranslations(adminToken, id, nextTitle);
+              setArticles((prev) =>
+                prev.map((art) => (art.id === id ? { ...art, title: nextTitle } : art))
+              );
+              setToast('Translations saved');
+            } catch (err) {
+              handleAdminError(err, 'Could not save translations.');
+            }
+          }}
+          onUpdateSettings={async (next) => {
+            try {
+              const saved = await apiSaveSettings(adminToken, next);
+              setSettings(saved);
+              setLang(saved.defaultLang);
+              setToast('Settings updated');
+            } catch (err) {
+              handleAdminError(err, 'Could not save settings.');
+            }
+          }}
+          onResetDefaults={async () => {
+            try {
+              await apiClearContent(adminToken);
+              setArticles(INITIAL_ARTICLES);
+              setBreaking(INITIAL_BREAKING);
+              setPhotos(INITIAL_PHOTOS);
+              setAds(INITIAL_ADS);
+              setEnquiries(INITIAL_ENQUIRIES);
+              setSavedSlugs([]);
+              setToast('All uploaded database data cleared');
+            } catch (err) {
+              handleAdminError(err, 'Could not clear uploaded data.');
+            }
+          }}
+          onExitToSite={() => {
+            navigate('#/');
+            void loadPublicData();
+          }}
+          onSignOut={() => {
+            const currentToken = adminToken;
+            setAdminToken(null);
+            setEnquiries([]);
+            if (currentToken) {
+              void apiLogoutAdmin(currentToken);
             }
             navigate('#/');
+            void loadPublicData();
             setToast('Signed out of newsroom');
           }}
         />
@@ -396,7 +487,11 @@ export default function App() {
                       actionLabel={t(lang, 'view_all')}
                       onAction={() => navigate('#/news')}
                     />
-                    {latestItems.length > 0 ? (
+                    {loadingPublic ? (
+                      <div className="rounded-sm border border-navy/10 bg-paper/40 px-6 py-16 text-center text-sm text-ink/55">
+                        {lang === 'ml' ? 'വാർത്തകൾ ലോഡ് ചെയ്യുന്നു...' : 'Loading stories...'}
+                      </div>
+                    ) : latestItems.length > 0 ? (
                       <div className="grid gap-x-7 gap-y-9 sm:grid-cols-2 xl:grid-cols-3">
                         {latestItems.map((article) => (
                           <NewsCard
@@ -508,15 +603,11 @@ export default function App() {
                 minute: '2-digit',
                 hour12: true,
               });
-              setEnquiries((prev) => [
-                {
-                  id: `enq-${Date.now()}`,
-                  ...payload,
-                  createdAt: now,
-                },
-                ...prev,
-              ]);
-              setToast('Enquiry submitted');
+              void apiSubmitEnquiry({ ...payload, createdAt: now })
+                .then(() => setToast('Enquiry submitted successfully'))
+                .catch((err) =>
+                  setToast(err instanceof Error ? err.message : 'Could not submit enquiry.')
+                );
             }}
           />
         )}

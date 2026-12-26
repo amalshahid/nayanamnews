@@ -1,29 +1,38 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ArrowLeft, Eye, EyeOff, Lock } from 'lucide-react';
+import { apiGetAdminStatus, apiLoginAdmin, apiSetupAdmin } from '../lib/api';
 import { LogoIcon } from './BrandMark';
 
 interface AdminLoginGateProps {
   siteTitle: string;
-  onSuccess: () => void;
+  onAuthenticated: (token: string) => void;
   onBack: () => void;
 }
 
-const ADMIN_PASSCODE_HASH =
-  '2f353c2537871b2a247b27239d099248b85fda8ae787e82bb6e34aae3f1e3b34';
-
-async function sha256Hex(value: string): Promise<string> {
-  const bytes = new TextEncoder().encode(value);
-  const digest = await crypto.subtle.digest('SHA-256', bytes);
-  return Array.from(new Uint8Array(digest))
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('');
-}
-
-export function AdminLoginGate({ siteTitle, onSuccess, onBack }: AdminLoginGateProps) {
+export function AdminLoginGate({ siteTitle, onAuthenticated, onBack }: AdminLoginGateProps) {
+  const [needsSetup, setNeedsSetup] = useState<boolean | null>(null);
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
-  const [checking, setChecking] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void apiGetAdminStatus()
+      .then((status) => {
+        if (active) setNeedsSetup(status.needsSetup);
+      })
+      .catch(() => {
+        if (active) {
+          setNeedsSetup(false);
+          setError('Could not connect to database server. Please refresh.');
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -31,19 +40,28 @@ export function AdminLoginGate({ siteTitle, onSuccess, onBack }: AdminLoginGateP
       setError('Please enter your admin password.');
       return;
     }
-    setChecking(true);
+    if (needsSetup) {
+      if (password.length < 6) {
+        setError('Password must be at least 6 characters.');
+        return;
+      }
+      if (password !== confirmPassword) {
+        setError('Passwords do not match.');
+        return;
+      }
+    }
+
+    setSubmitting(true);
     setError('');
     try {
-      const hash = await sha256Hex(password);
-      if (hash === ADMIN_PASSCODE_HASH) {
-        onSuccess();
-      } else {
-        setError('Incorrect password. Please try again.');
-      }
-    } catch {
-      setError('Could not verify password in this browser.');
+      const token = needsSetup
+        ? await apiSetupAdmin(password)
+        : await apiLoginAdmin(password);
+      onAuthenticated(token);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Sign-in failed. Please try again.');
     } finally {
-      setChecking(false);
+      setSubmitting(false);
     }
   };
 
@@ -63,9 +81,13 @@ export function AdminLoginGate({ siteTitle, onSuccess, onBack }: AdminLoginGateP
               </p>
             </div>
           </div>
-          <h1 className="headline mt-5 text-2xl font-bold text-white">Admin Sign In</h1>
+          <h1 className="headline mt-5 text-2xl font-bold text-white">
+            {needsSetup ? 'Set Admin Password' : 'Admin Sign In'}
+          </h1>
           <p className="mt-1 text-xs text-white/70">
-            Enter your newsroom password to access the dashboard.
+            {needsSetup
+              ? 'First-time setup: create the newsroom password to protect your database.'
+              : 'Enter your newsroom password to access the dashboard.'}
           </p>
         </div>
 
@@ -76,7 +98,7 @@ export function AdminLoginGate({ siteTitle, onSuccess, onBack }: AdminLoginGateP
               className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-navy"
             >
               <Lock className="h-3.5 w-3.5 text-navy/65" aria-hidden="true" />
-              Password
+              {needsSetup ? 'New Password' : 'Password'}
             </label>
             <div className="relative">
               <input
@@ -84,13 +106,13 @@ export function AdminLoginGate({ siteTitle, onSuccess, onBack }: AdminLoginGateP
                 type={showPassword ? 'text' : 'password'}
                 autoFocus
                 required
-                disabled={checking}
+                disabled={needsSetup === null || submitting}
                 value={password}
                 onChange={(e) => {
                   setPassword(e.target.value);
                   if (error) setError('');
                 }}
-                placeholder="Enter admin password"
+                placeholder={needsSetup ? 'Choose a password (min 6 chars)' : 'Enter admin password'}
                 className="h-11 w-full rounded-sm border border-navy/20 bg-white pe-11 ps-3.5 text-sm text-ink focus:border-navy focus:outline-none disabled:opacity-60"
               />
               <button
@@ -102,15 +124,49 @@ export function AdminLoginGate({ siteTitle, onSuccess, onBack }: AdminLoginGateP
                 {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
             </div>
-            {error && <p className="mt-2 text-xs font-medium text-red-700">{error}</p>}
           </div>
+
+          {needsSetup && (
+            <div>
+              <label
+                htmlFor="admin-password-confirm"
+                className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-navy"
+              >
+                <Lock className="h-3.5 w-3.5 text-navy/65" aria-hidden="true" />
+                Confirm Password
+              </label>
+              <input
+                id="admin-password-confirm"
+                type={showPassword ? 'text' : 'password'}
+                required
+                disabled={submitting}
+                value={confirmPassword}
+                onChange={(e) => {
+                  setConfirmPassword(e.target.value);
+                  if (error) setError('');
+                }}
+                placeholder="Re-enter your password"
+                className="h-11 w-full rounded-sm border border-navy/20 bg-white px-3.5 text-sm text-ink focus:border-navy focus:outline-none disabled:opacity-60"
+              />
+            </div>
+          )}
+
+          {error && (
+            <p className="text-xs font-medium leading-relaxed text-red-700">{error}</p>
+          )}
 
           <button
             type="submit"
-            disabled={checking}
+            disabled={needsSetup === null || submitting}
             className="h-11 w-full rounded-sm bg-navy text-xs font-semibold tracking-[0.14em] text-gold uppercase transition-colors hover:bg-navy-700 disabled:opacity-60"
           >
-            {checking ? 'Checking...' : 'Enter Newsroom'}
+            {needsSetup === null
+              ? 'Connecting...'
+              : submitting
+                ? 'Please wait...'
+                : needsSetup
+                  ? 'Save Password & Enter'
+                  : 'Enter Newsroom'}
           </button>
 
           <button
