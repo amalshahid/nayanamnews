@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
-import { AdBannerSlot, AdSidebarSlot } from './components/AdSlots';
+import { AdSidebarSlot } from './components/AdSlots';
 import { AdminDashboard } from './components/AdminDashboard';
 import { AdminLoginGate } from './components/AdminLoginGate';
 import { ArticleView } from './components/ArticleView';
@@ -312,12 +312,8 @@ export default function App() {
   );
 
   const activeAds = useMemo(() => ads.filter((a) => a.active), [ads]);
-  const mainBannerAds = useMemo(
-    () => activeAds.filter((a) => a.position === 'homepage_banner'),
-    [activeAds]
-  );
-  const sidebarAds = useMemo(
-    () => activeAds.filter((a) => a.position === 'sidebar'),
+  const homeSidebarAds = useMemo(
+    () => activeAds.filter((a) => a.position !== 'category_sponsor'),
     [activeAds]
   );
   const categoryAds = useMemo(
@@ -580,8 +576,6 @@ export default function App() {
             <div className="wrap py-10 lg:py-14">
               <div className="grid gap-12 lg:grid-cols-[minmax(0,1fr)_320px]">
                 <div className="space-y-14">
-                  <AdBannerSlot ads={mainBannerAds} lang={lang} onNavigate={navigate} />
-
                   <section>
                     <SectionHeading
                       eyebrow={settings.siteTitle}
@@ -647,9 +641,13 @@ export default function App() {
                 </div>
 
                 <aside className="space-y-8">
-                  <AdSidebarSlot ads={sidebarAds} lang={lang} onNavigate={navigate} />
                   <TrendingSidebar
                     items={trendingItems}
+                    lang={lang}
+                    onNavigate={navigate}
+                  />
+                  <AdSidebarSlot
+                    ads={homeSidebarAds}
                     lang={lang}
                     onNavigate={navigate}
                   />
