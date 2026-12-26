@@ -36,6 +36,19 @@ async function parseError(res: Response, fallback: string): Promise<string> {
   return fallback;
 }
 
+async function parseJsonResponse<T>(res: Response, fallback: string): Promise<T> {
+  const contentType = res.headers.get('content-type') || '';
+  if (!res.ok) {
+    throw new Error(await parseError(res, fallback));
+  }
+  if (!contentType.includes('application/json')) {
+    throw new Error(
+      'Database server is unreachable on this URL. Please republish the app after the latest build.'
+    );
+  }
+  return (await res.json()) as T;
+}
+
 function authHeaders(token: string): HeadersInit {
   return {
     'Content-Type': 'application/json',
@@ -45,8 +58,7 @@ function authHeaders(token: string): HeadersInit {
 
 export async function apiGetPublicData(): Promise<PublicDataPayload> {
   const res = await fetch('/api/public/data');
-  if (!res.ok) throw new Error(await parseError(res, 'Could not load newsroom data.'));
-  return (await res.json()) as PublicDataPayload;
+  return parseJsonResponse<PublicDataPayload>(res, 'Could not load newsroom data.');
 }
 
 export async function apiSubmitEnquiry(payload: {
@@ -67,8 +79,7 @@ export async function apiSubmitEnquiry(payload: {
 
 export async function apiGetAdminStatus(): Promise<AdminStatusPayload> {
   const res = await fetch('/api/admin/status');
-  if (!res.ok) throw new Error(await parseError(res, 'Could not check admin status.'));
-  return (await res.json()) as AdminStatusPayload;
+  return parseJsonResponse<AdminStatusPayload>(res, 'Could not check admin status.');
 }
 
 export async function apiSetupAdmin(password: string): Promise<string> {
@@ -77,8 +88,7 @@ export async function apiSetupAdmin(password: string): Promise<string> {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ password }),
   });
-  if (!res.ok) throw new Error(await parseError(res, 'Could not set admin password.'));
-  const data = (await res.json()) as { token: string };
+  const data = await parseJsonResponse<{ token: string }>(res, 'Could not set admin password.');
   return data.token;
 }
 
@@ -88,8 +98,7 @@ export async function apiLoginAdmin(password: string): Promise<string> {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ password }),
   });
-  if (!res.ok) throw new Error(await parseError(res, 'Incorrect password.'));
-  const data = (await res.json()) as { token: string };
+  const data = await parseJsonResponse<{ token: string }>(res, 'Incorrect password.');
   return data.token;
 }
 
@@ -104,8 +113,7 @@ export async function apiGetAdminData(token: string): Promise<AdminDataPayload> 
   const res = await fetch('/api/admin/data', {
     headers: { Authorization: `Bearer ${token}` },
   });
-  if (!res.ok) throw new Error(await parseError(res, 'Could not load admin dashboard data.'));
-  return (await res.json()) as AdminDataPayload;
+  return parseJsonResponse<AdminDataPayload>(res, 'Could not load admin dashboard data.');
 }
 
 export async function apiSaveArticle(token: string, article: Article): Promise<Article> {

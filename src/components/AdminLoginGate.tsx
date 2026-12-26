@@ -17,22 +17,45 @@ export function AdminLoginGate({ siteTitle, onAuthenticated, onBack }: AdminLogi
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
+  const [statusTick, setStatusTick] = useState(0);
+
   useEffect(() => {
     let active = true;
-    void apiGetAdminStatus()
-      .then((status) => {
-        if (active) setNeedsSetup(status.needsSetup);
-      })
-      .catch(() => {
+    const loadStatus = async () => {
+      try {
+        const status = await apiGetAdminStatus();
         if (active) {
-          setNeedsSetup(false);
-          setError('Could not connect to database server. Please refresh.');
+          setNeedsSetup(status.needsSetup);
+          setError('');
         }
-      });
+      } catch (firstErr) {
+        await new Promise((resolve) => window.setTimeout(resolve, 800));
+        if (!active) return;
+        try {
+          const status = await apiGetAdminStatus();
+          if (active) {
+            setNeedsSetup(status.needsSetup);
+            setError('');
+          }
+        } catch (err) {
+          if (active) {
+            setNeedsSetup(false);
+            setError(
+              err instanceof Error && err.message
+                ? err.message
+                : firstErr instanceof Error && firstErr.message
+                  ? firstErr.message
+                  : 'Could not connect to database server. Please refresh.'
+            );
+          }
+        }
+      }
+    };
+    void loadStatus();
     return () => {
       active = false;
     };
-  }, []);
+  }, [statusTick]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -152,7 +175,20 @@ export function AdminLoginGate({ siteTitle, onAuthenticated, onBack }: AdminLogi
           )}
 
           {error && (
-            <p className="text-xs font-medium leading-relaxed text-red-700">{error}</p>
+            <div className="space-y-1.5">
+              <p className="text-xs font-medium leading-relaxed text-red-700">{error}</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setError('');
+                  setNeedsSetup(null);
+                  setStatusTick((n) => n + 1);
+                }}
+                className="text-xs font-semibold text-navy underline underline-offset-2 hover:text-navy-700"
+              >
+                Retry connection
+              </button>
+            </div>
           )}
 
           <button
