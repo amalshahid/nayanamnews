@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
+import { useEffect, useMemo, useState } from 'react';
 import { AdminDashboard } from './components/AdminDashboard';
 import { AdminLoginGate } from './components/AdminLoginGate';
 import { ArticleView } from './components/ArticleView';
@@ -32,31 +31,6 @@ import {
   INITIAL_PHOTOS,
   INITIAL_SETTINGS,
 } from './data/seed';
-import {
-  addAdDoc,
-  addBreakingDoc,
-  addPhotoDoc,
-  clearAllContentAdmin,
-  deleteAdDoc,
-  deleteArticleDoc,
-  deleteBreakingDoc,
-  deleteEnquiryDoc,
-  deletePhotoDoc,
-  fetchAllAdsAdmin,
-  fetchAllArticlesAdmin,
-  fetchBreakingDocs,
-  fetchEnquiriesAdmin,
-  fetchPhotoDocs,
-  fetchPublicAds,
-  fetchPublicArticles,
-  fetchSiteSettings,
-  saveArticleDoc,
-  saveArticleTranslationsDoc,
-  saveSiteSettings,
-  submitEnquiryDoc,
-  toggleAdDoc,
-} from './lib/db';
-import { auth, testConnection } from './lib/firebase';
 import type {
   AdEnquiry,
   AdItem,
@@ -69,7 +43,13 @@ import type {
 } from './types';
 
 const STORAGE_LANG = 'nayanam_lang';
-const STORAGE_SAVED = 'nayanam_saved_slugs_v2';
+const STORAGE_SAVED = 'nayanam_saved_slugs_v3';
+const STORAGE_ARTICLES = 'nayanam_articles_v3';
+const STORAGE_BREAKING = 'nayanam_breaking_v3';
+const STORAGE_PHOTOS = 'nayanam_photos_v3';
+const STORAGE_ADS = 'nayanam_ads_v3';
+const STORAGE_ENQUIRIES = 'nayanam_enquiries_v3';
+const STORAGE_SETTINGS = 'nayanam_settings_v3';
 const SESSION_ADMIN_AUTH = 'nayanam_admin_unlocked';
 
 function parseHashRoute(hash: string): Route {
@@ -108,34 +88,6 @@ function loadJson<T>(key: string, fallback: T): T {
   }
 }
 
-function formatActionError(err: unknown, fallback: string): string {
-  const raw = err instanceof Error ? err.message : String(err);
-  if (raw.includes('Quota exceeded')) {
-    return 'Database daily quota exceeded. Quota resets at midnight Pacific time.';
-  }
-  if (raw.includes('Missing or insufficient permissions') || raw.includes('permission-denied')) {
-    return 'Permission denied. Please sign in with the authorized editor Google account.';
-  }
-  if (raw.includes('Please sign in with Google')) {
-    return raw;
-  }
-  try {
-    const parsed = JSON.parse(raw) as { error?: string };
-    if (parsed.error?.includes('Quota exceeded')) {
-      return 'Database daily quota exceeded. Quota resets at midnight Pacific time.';
-    }
-    if (
-      parsed.error?.includes('Missing or insufficient permissions') ||
-      parsed.error?.includes('permission-denied')
-    ) {
-      return 'Permission denied. Please sign in with the authorized editor Google account.';
-    }
-  } catch {
-    // Plain error message
-  }
-  return fallback;
-}
-
 export default function App() {
   const [lang, setLang] = useState<Lang>(() => {
     try {
@@ -146,20 +98,27 @@ export default function App() {
     }
   });
 
-  const [articles, setArticles] = useState<Article[]>(INITIAL_ARTICLES);
-  const [breaking, setBreaking] = useState<BreakingItem[]>(INITIAL_BREAKING);
-  const [photos, setPhotos] = useState<PhotoItem[]>(INITIAL_PHOTOS);
-  const [ads, setAds] = useState<AdItem[]>(INITIAL_ADS);
-  const [enquiries, setEnquiries] = useState<AdEnquiry[]>(INITIAL_ENQUIRIES);
-  const [settings, setSettings] = useState<SiteSettings>(INITIAL_SETTINGS);
+  const [articles, setArticles] = useState<Article[]>(() =>
+    loadJson<Article[]>(STORAGE_ARTICLES, INITIAL_ARTICLES)
+  );
+  const [breaking, setBreaking] = useState<BreakingItem[]>(() =>
+    loadJson<BreakingItem[]>(STORAGE_BREAKING, INITIAL_BREAKING)
+  );
+  const [photos, setPhotos] = useState<PhotoItem[]>(() =>
+    loadJson<PhotoItem[]>(STORAGE_PHOTOS, INITIAL_PHOTOS)
+  );
+  const [ads, setAds] = useState<AdItem[]>(() => loadJson<AdItem[]>(STORAGE_ADS, INITIAL_ADS));
+  const [enquiries, setEnquiries] = useState<AdEnquiry[]>(() =>
+    loadJson<AdEnquiry[]>(STORAGE_ENQUIRIES, INITIAL_ENQUIRIES)
+  );
+  const [settings, setSettings] = useState<SiteSettings>(() =>
+    loadJson<SiteSettings>(STORAGE_SETTINGS, INITIAL_SETTINGS)
+  );
   const [savedSlugs, setSavedSlugs] = useState<string[]>(() =>
     loadJson<string[]>(STORAGE_SAVED, [])
   );
 
   const [route, setRoute] = useState<Route>(() => parseHashRoute(window.location.hash));
-  const [authUser, setAuthUser] = useState<User | null>(null);
-  const [authReady, setAuthReady] = useState(false);
-  const [loadingPublic, setLoadingPublic] = useState(true);
   const [adminUnlocked, setAdminUnlocked] = useState<boolean>(() => {
     try {
       return window.sessionStorage.getItem(SESSION_ADMIN_AUTH) === '1';
@@ -169,96 +128,13 @@ export default function App() {
   });
   const [toast, setToast] = useState<string | null>(null);
 
-  // Clean up deprecated local content keys once
-  useEffect(() => {
-    const legacyKeys = [
-      'nayanam_articles_v1',
-      'nayanam_breaking_v1',
-      'nayanam_photos_v1',
-      'nayanam_ads_v1',
-      'nayanam_enquiries_v1',
-      'nayanam_saved_slugs',
-      'nayanam_articles_v2',
-      'nayanam_breaking_v2',
-      'nayanam_photos_v2',
-      'nayanam_ads_v2',
-      'nayanam_enquiries_v2',
-      'nayanam_settings_v1',
-    ];
+  const persistJson = (key: string, value: unknown) => {
     try {
-      legacyKeys.forEach((key) => window.localStorage.removeItem(key));
+      window.localStorage.setItem(key, JSON.stringify(value));
     } catch {
-      // Ignore storage errors
+      setToast('Storage is full in this browser. Remove older large images to save more.');
     }
-  }, []);
-
-  // Verify Firestore connection and track Firebase Auth readiness
-  useEffect(() => {
-    void testConnection();
-    const unsub = onAuthStateChanged(auth, (user) => {
-      setAuthUser(user);
-      setAuthReady(true);
-    });
-    return unsub;
-  }, []);
-
-  const loadPublicData = useCallback(async () => {
-    setLoadingPublic(true);
-    try {
-      const [pubArticles, pubBreaking, pubPhotos, pubAds, siteCfg] = await Promise.all([
-        fetchPublicArticles(),
-        fetchBreakingDocs(),
-        fetchPhotoDocs(),
-        fetchPublicAds(),
-        fetchSiteSettings(),
-      ]);
-      setArticles(pubArticles);
-      setBreaking(pubBreaking);
-      setPhotos(pubPhotos);
-      setAds(pubAds);
-      if (siteCfg) {
-        setSettings(siteCfg);
-      }
-    } catch (err) {
-      setToast(formatActionError(err, 'Could not load content from database.'));
-    } finally {
-      setLoadingPublic(false);
-    }
-  }, []);
-
-  const loadAdminData = useCallback(async () => {
-    try {
-      const [allArticles, allAds, allEnquiries, pubBreaking, pubPhotos, siteCfg] =
-        await Promise.all([
-          fetchAllArticlesAdmin(),
-          fetchAllAdsAdmin(),
-          fetchEnquiriesAdmin(),
-          fetchBreakingDocs(),
-          fetchPhotoDocs(),
-          fetchSiteSettings(),
-        ]);
-      setArticles(allArticles);
-      setAds(allAds);
-      setEnquiries(allEnquiries);
-      setBreaking(pubBreaking);
-      setPhotos(pubPhotos);
-      if (siteCfg) {
-        setSettings(siteCfg);
-      }
-    } catch (err) {
-      setToast(formatActionError(err, 'Could not load admin records from database.'));
-    }
-  }, []);
-
-  useEffect(() => {
-    void loadPublicData();
-  }, [loadPublicData]);
-
-  useEffect(() => {
-    if (route.name === 'admin' && adminUnlocked && authReady && authUser) {
-      void loadAdminData();
-    }
-  }, [route.name, adminUnlocked, authReady, authUser, loadAdminData]);
+  };
 
   useEffect(() => {
     const meta = getLangMeta(lang);
@@ -272,11 +148,31 @@ export default function App() {
   }, [lang, route.name]);
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem(STORAGE_SAVED, JSON.stringify(savedSlugs));
-    } catch {
-      // Ignore storage errors
-    }
+    persistJson(STORAGE_ARTICLES, articles);
+  }, [articles]);
+
+  useEffect(() => {
+    persistJson(STORAGE_BREAKING, breaking);
+  }, [breaking]);
+
+  useEffect(() => {
+    persistJson(STORAGE_PHOTOS, photos);
+  }, [photos]);
+
+  useEffect(() => {
+    persistJson(STORAGE_ADS, ads);
+  }, [ads]);
+
+  useEffect(() => {
+    persistJson(STORAGE_ENQUIRIES, enquiries);
+  }, [enquiries]);
+
+  useEffect(() => {
+    persistJson(STORAGE_SETTINGS, settings);
+  }, [settings]);
+
+  useEffect(() => {
+    persistJson(STORAGE_SAVED, savedSlugs);
   }, [savedSlugs]);
 
   useEffect(() => {
@@ -290,7 +186,7 @@ export default function App() {
 
   useEffect(() => {
     if (!toast) return;
-    const timer = window.setTimeout(() => setToast(null), 3200);
+    const timer = window.setTimeout(() => setToast(null), 3000);
     return () => window.clearTimeout(timer);
   }, [toast]);
 
@@ -367,14 +263,11 @@ export default function App() {
   }, [publicArticles, currentArticle]);
 
   if (route.name === 'admin') {
-    if (!adminUnlocked || !authReady || !authUser) {
+    if (!adminUnlocked) {
       return (
         <AdminLoginGate
           siteTitle={settings.siteTitle}
-          authUser={authUser}
-          authReady={authReady}
-          passcodeUnlocked={adminUnlocked}
-          onPasscodeSuccess={() => {
+          onSuccess={() => {
             setAdminUnlocked(true);
             try {
               window.sessionStorage.setItem(SESSION_ADMIN_AUTH, '1');
@@ -396,150 +289,76 @@ export default function App() {
           enquiries={enquiries}
           breaking={breaking}
           settings={settings}
-          authEmail={authUser.email || settings.editorEmail}
-          onSaveArticle={async (record) => {
-            const isNew = !articles.some((item) => item.id === record.id);
-            try {
-              await saveArticleDoc(record, isNew);
-              setArticles((prev) =>
-                isNew
-                  ? [record, ...prev]
-                  : prev.map((item) => (item.id === record.id ? record : item))
-              );
-              setToast('Article saved to database');
-            } catch (err) {
-              setToast(formatActionError(err, 'Failed to save article.'));
-            }
+          onSaveArticle={(record) => {
+            setArticles((prev) => {
+              const exists = prev.some((item) => item.id === record.id);
+              return exists
+                ? prev.map((item) => (item.id === record.id ? record : item))
+                : [record, ...prev];
+            });
+            setToast('Article saved');
           }}
-          onDeleteArticle={async (id) => {
-            try {
-              await deleteArticleDoc(id);
-              setArticles((prev) => prev.filter((item) => item.id !== id));
-              setToast('Article deleted');
-            } catch (err) {
-              setToast(formatActionError(err, 'Failed to delete article.'));
-            }
+          onDeleteArticle={(id) => {
+            setArticles((prev) => prev.filter((item) => item.id !== id));
+            setToast('Article deleted');
           }}
-          onAddPhoto={async (photo) => {
-            try {
-              await addPhotoDoc(photo);
-              setPhotos((prev) => [photo, ...prev]);
-              setToast('Photo saved to database');
-            } catch (err) {
-              setToast(formatActionError(err, 'Failed to upload photo.'));
-            }
+          onAddPhoto={(photo) => {
+            setPhotos((prev) => [photo, ...prev]);
+            setToast('Photo added');
           }}
-          onDeletePhoto={async (id) => {
-            try {
-              await deletePhotoDoc(id);
-              setPhotos((prev) => prev.filter((item) => item.id !== id));
-              setToast('Photo removed');
-            } catch (err) {
-              setToast(formatActionError(err, 'Failed to delete photo.'));
-            }
+          onDeletePhoto={(id) => {
+            setPhotos((prev) => prev.filter((item) => item.id !== id));
+            setToast('Photo removed');
           }}
-          onAddAd={async (ad) => {
-            try {
-              await addAdDoc(ad);
-              setAds((prev) => [ad, ...prev]);
-              setToast('Advertisement saved');
-            } catch (err) {
-              setToast(formatActionError(err, 'Failed to save advertisement.'));
-            }
+          onAddAd={(ad) => {
+            setAds((prev) => [ad, ...prev]);
+            setToast('Advertisement added');
           }}
-          onToggleAd={async (id) => {
-            const target = ads.find((ad) => ad.id === id);
-            if (!target) return;
-            const nextActive = !target.active;
-            try {
-              await toggleAdDoc(id, nextActive);
-              setAds((prev) =>
-                prev.map((ad) => (ad.id === id ? { ...ad, active: nextActive } : ad))
-              );
-            } catch (err) {
-              setToast(formatActionError(err, 'Failed to update advertisement.'));
-            }
+          onToggleAd={(id) =>
+            setAds((prev) =>
+              prev.map((ad) => (ad.id === id ? { ...ad, active: !ad.active } : ad))
+            )
+          }
+          onDeleteAd={(id) => setAds((prev) => prev.filter((ad) => ad.id !== id))}
+          onDeleteEnquiry={(id) =>
+            setEnquiries((prev) => prev.filter((item) => item.id !== id))
+          }
+          onAddBreaking={(item) => {
+            setBreaking((prev) => [item, ...prev]);
+            setToast('Breaking flash added');
           }}
-          onDeleteAd={async (id) => {
-            try {
-              await deleteAdDoc(id);
-              setAds((prev) => prev.filter((ad) => ad.id !== id));
-            } catch (err) {
-              setToast(formatActionError(err, 'Failed to delete advertisement.'));
-            }
+          onDeleteBreaking={(id) =>
+            setBreaking((prev) => prev.filter((item) => item.id !== id))
+          }
+          onSaveTranslations={(id, nextTitle) => {
+            setArticles((prev) =>
+              prev.map((art) => (art.id === id ? { ...art, title: nextTitle } : art))
+            );
+            setToast('Translations saved');
           }}
-          onDeleteEnquiry={async (id) => {
-            try {
-              await deleteEnquiryDoc(id);
-              setEnquiries((prev) => prev.filter((item) => item.id !== id));
-            } catch (err) {
-              setToast(formatActionError(err, 'Failed to remove enquiry.'));
-            }
+          onUpdateSettings={(next) => {
+            setSettings(next);
+            setLang(next.defaultLang);
+            setToast('Settings updated');
           }}
-          onAddBreaking={async (item) => {
-            try {
-              await addBreakingDoc(item);
-              setBreaking((prev) => [item, ...prev]);
-              setToast('Breaking flash added');
-            } catch (err) {
-              setToast(formatActionError(err, 'Failed to add breaking news.'));
-            }
-          }}
-          onDeleteBreaking={async (id) => {
-            try {
-              await deleteBreakingDoc(id);
-              setBreaking((prev) => prev.filter((item) => item.id !== id));
-            } catch (err) {
-              setToast(formatActionError(err, 'Failed to delete breaking news.'));
-            }
-          }}
-          onSaveTranslations={async (id, nextTitle) => {
-            try {
-              await saveArticleTranslationsDoc(id, nextTitle);
-              setArticles((prev) =>
-                prev.map((art) => (art.id === id ? { ...art, title: nextTitle } : art))
-              );
-              setToast('Translations saved');
-            } catch (err) {
-              setToast(formatActionError(err, 'Failed to save translations.'));
-            }
-          }}
-          onUpdateSettings={async (next) => {
-            try {
-              await saveSiteSettings(next);
-              setSettings(next);
-              setLang(next.defaultLang);
-              setToast('Settings updated');
-            } catch (err) {
-              setToast(formatActionError(err, 'Failed to save settings.'));
-            }
-          }}
-          onResetDefaults={async () => {
-            try {
-              await clearAllContentAdmin();
-              setArticles(INITIAL_ARTICLES);
-              setBreaking(INITIAL_BREAKING);
-              setPhotos(INITIAL_PHOTOS);
-              setAds(INITIAL_ADS);
-              setEnquiries(INITIAL_ENQUIRIES);
-              setSavedSlugs([]);
-              setToast('All uploaded database content cleared');
-            } catch (err) {
-              setToast(formatActionError(err, 'Failed to clear uploaded data.'));
-            }
+          onResetDefaults={() => {
+            setArticles(INITIAL_ARTICLES);
+            setBreaking(INITIAL_BREAKING);
+            setPhotos(INITIAL_PHOTOS);
+            setAds(INITIAL_ADS);
+            setEnquiries(INITIAL_ENQUIRIES);
+            setSavedSlugs([]);
+            setToast('All uploaded data cleared');
           }}
           onExitToSite={() => navigate('#/')}
           onSignOut={() => {
-            void signOut(auth);
             setAdminUnlocked(false);
-            setEnquiries([]);
             try {
               window.sessionStorage.removeItem(SESSION_ADMIN_AUTH);
             } catch {
               // Ignore session storage errors
             }
             navigate('#/');
-            void loadPublicData();
             setToast('Signed out of newsroom');
           }}
         />
@@ -577,11 +396,7 @@ export default function App() {
                       actionLabel={t(lang, 'view_all')}
                       onAction={() => navigate('#/news')}
                     />
-                    {loadingPublic ? (
-                      <div className="rounded-sm border border-navy/10 bg-paper/40 px-6 py-16 text-center text-sm text-ink/55">
-                        {lang === 'ml' ? 'വാർത്തകൾ ലോഡ് ചെയ്യുന്നു...' : 'Loading stories...'}
-                      </div>
-                    ) : latestItems.length > 0 ? (
+                    {latestItems.length > 0 ? (
                       <div className="grid gap-x-7 gap-y-9 sm:grid-cols-2 xl:grid-cols-3">
                         {latestItems.map((article) => (
                           <NewsCard
@@ -693,18 +508,15 @@ export default function App() {
                 minute: '2-digit',
                 hour12: true,
               });
-              const record: AdEnquiry = {
-                id: `enq-${Date.now()}`,
-                ...payload,
-                createdAt: now,
-              };
-              void submitEnquiryDoc(record)
-                .then(() => {
-                  setToast('Enquiry submitted successfully');
-                })
-                .catch((err) => {
-                  setToast(formatActionError(err, 'Could not submit enquiry.'));
-                });
+              setEnquiries((prev) => [
+                {
+                  id: `enq-${Date.now()}`,
+                  ...payload,
+                  createdAt: now,
+                },
+                ...prev,
+              ]);
+              setToast('Enquiry submitted');
             }}
           />
         )}

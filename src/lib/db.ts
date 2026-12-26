@@ -66,7 +66,7 @@ function clampLocalizedBody(
 function requireUid(): string {
   const uid = auth.currentUser?.uid;
   if (!uid) {
-    throw new Error('Please sign in with Google in the Newsroom to save changes.');
+    throw new Error('Please sign in to the Newsroom to save changes.');
   }
   return uid;
 }
