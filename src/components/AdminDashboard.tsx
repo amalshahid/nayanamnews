@@ -17,6 +17,7 @@ import {
   Plus,
   RotateCcw,
   Settings,
+  Star,
   Trash2,
   X,
 } from 'lucide-react';
@@ -53,6 +54,7 @@ interface AdminDashboardProps {
   authEmail?: string;
   onSaveArticle: (article: Article) => void;
   onDeleteArticle: (id: string) => void;
+  onToggleFeatured: (id: string) => void;
   onAddPhoto: (photo: PhotoItem) => void;
   onDeletePhoto: (id: string) => void;
   onAddAd: (ad: AdItem) => void;
@@ -103,6 +105,7 @@ export function AdminDashboard({
   authEmail,
   onSaveArticle,
   onDeleteArticle,
+  onToggleFeatured,
   onAddPhoto,
   onDeletePhoto,
   onAddAd,
@@ -121,7 +124,7 @@ export function AdminDashboard({
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingArticle, setEditingArticle] = useState<Article | null>(null);
-  const [newsFilter, setNewsFilter] = useState<'all' | 'published' | 'draft'>('all');
+  const [newsFilter, setNewsFilter] = useState<'all' | 'highlighted' | 'published' | 'draft'>('all');
   const [newsQuery, setNewsQuery] = useState('');
 
   // Article modal state
@@ -168,6 +171,10 @@ export function AdminDashboard({
   );
   const draftCount = useMemo(
     () => articles.filter((a) => a.status === 'draft').length,
+    [articles]
+  );
+  const highlightedCount = useMemo(
+    () => articles.filter((a) => a.isFeatured && (a.status ?? 'published') === 'published').length,
     [articles]
   );
   const albumCount = useMemo(
@@ -281,7 +288,10 @@ export function AdminDashboard({
     const q = newsQuery.trim().toLowerCase();
     return articles.filter((a) => {
       const st = a.status ?? 'published';
-      if (newsFilter !== 'all' && st !== newsFilter) return false;
+      if (newsFilter === 'highlighted' && !a.isFeatured) return false;
+      if ((newsFilter === 'published' || newsFilter === 'draft') && st !== newsFilter) {
+        return false;
+      }
       if (!q) return true;
       return `${a.title.ml} ${a.title.en} ${a.author} ${a.category}`.toLowerCase().includes(q);
     });
@@ -612,9 +622,20 @@ export function AdminDashboard({
                 </button>
               </div>
 
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-sm border border-gold/40 bg-[#FFFBEB] px-4 py-3 text-xs text-navy">
+                <div className="flex items-center gap-2 font-medium">
+                  <Star className="h-4 w-4 shrink-0 fill-gold text-gold-600" aria-hidden="true" />
+                  <span>
+                    <strong>{highlightedCount}</strong>{' '}
+                    {highlightedCount === 1 ? 'story is' : 'stories are'} currently highlighted on
+                    the homepage. Click the star on any published story to highlight or remove it.
+                  </span>
+                </div>
+              </div>
+
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-sm border border-navy/10 bg-white p-4">
-                <div className="flex items-center gap-1.5">
-                  {(['all', 'published', 'draft'] as const).map((tab) => (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(['all', 'highlighted', 'published', 'draft'] as const).map((tab) => (
                     <button
                       key={tab}
                       type="button"
@@ -625,7 +646,7 @@ export function AdminDashboard({
                           : 'text-ink/65 hover:bg-paper hover:text-navy'
                       }`}
                     >
-                      {tab}
+                      {tab === 'highlighted' ? `Highlighted (${highlightedCount})` : tab}
                     </button>
                   ))}
                 </div>
@@ -643,6 +664,7 @@ export function AdminDashboard({
                   <thead>
                     <tr className="border-b border-navy/10 text-[11px] font-bold tracking-[0.12em] text-navy/60 uppercase">
                       <th className="px-5 py-3.5">Headline</th>
+                      <th className="px-4 py-3.5">Home Highlight</th>
                       <th className="px-4 py-3.5">Category</th>
                       <th className="px-4 py-3.5">Author</th>
                       <th className="px-4 py-3.5">Status</th>
@@ -652,7 +674,7 @@ export function AdminDashboard({
                   <tbody className="divide-y divide-navy/8">
                     {filteredNews.length === 0 ? (
                       <tr>
-                        <td colSpan={5} className="px-5 py-12 text-center">
+                        <td colSpan={6} className="px-5 py-12 text-center">
                           <p className="text-sm font-semibold text-navy">No articles found</p>
                           <p className="mt-1 text-xs text-ink/50">
                             {articles.length === 0
@@ -664,8 +686,9 @@ export function AdminDashboard({
                     ) : (
                       filteredNews.map((art) => {
                         const status = art.status ?? 'published';
+                        const highlighted = Boolean(art.isFeatured);
                         return (
-                          <tr key={art.id} className="hover:bg-paper/60">
+                          <tr key={art.id} className={highlighted ? 'bg-[#FFFDF2] hover:bg-[#FFF9E2]' : 'hover:bg-paper/60'}>
                             <td className="max-w-sm px-5 py-3.5">
                               <p className="truncate font-semibold text-navy">
                                 {art.title.ml || art.title.en}
@@ -673,6 +696,25 @@ export function AdminDashboard({
                               <p className="mt-0.5 text-xs text-ink/45 tabular-nums">
                                 {formatDisplayTimestamp(art)}
                               </p>
+                            </td>
+                            <td className="px-4 py-3.5 whitespace-nowrap">
+                              <button
+                                type="button"
+                                onClick={() => onToggleFeatured(art.id)}
+                                className={`inline-flex items-center gap-1.5 rounded-xs border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                                  highlighted
+                                    ? 'border-gold-600/40 bg-gold/25 text-navy hover:bg-gold/40'
+                                    : 'border-navy/15 bg-white text-ink/60 hover:border-navy/40 hover:text-navy'
+                                }`}
+                              >
+                                <Star
+                                  className={`h-3.5 w-3.5 ${
+                                    highlighted ? 'fill-gold-600 text-gold-600' : 'text-ink/40'
+                                  }`}
+                                  aria-hidden="true"
+                                />
+                                <span>{highlighted ? 'Highlighted' : 'Highlight'}</span>
+                              </button>
                             </td>
                             <td className="px-4 py-3.5 text-xs text-ink/70 whitespace-nowrap">
                               {getCategoryLabel(art.category, 'en')}
@@ -1437,7 +1479,7 @@ export function AdminDashboard({
                     checked={formFeatured}
                     onChange={(e) => setFormFeatured(e.target.checked)}
                   />
-                  Featured story
+                  Highlight on Homepage (Hero Carousel &amp; Featured)
                 </label>
                 <label className="flex items-center gap-2">
                   <input

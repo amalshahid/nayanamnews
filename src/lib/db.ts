@@ -205,6 +205,20 @@ export async function saveArticleTranslationsDoc(
   if (error) throwDbError(error, 'Failed to save translations.');
 }
 
+export async function toggleArticleFeaturedDoc(
+  id: string,
+  isFeatured: boolean
+): Promise<void> {
+  const { error } = await supabase
+    .from('articles')
+    .update({
+      is_featured: isFeatured,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', sanitizeId(id));
+  if (error) throwDbError(error, 'Failed to update homepage highlight.');
+}
+
 export async function deleteArticleDoc(id: string): Promise<void> {
   const { error } = await supabase.from('articles').delete().eq('id', sanitizeId(id));
   if (error) throwDbError(error, 'Failed to delete article.');

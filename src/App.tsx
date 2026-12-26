@@ -55,6 +55,7 @@ import {
   saveSiteSettings,
   submitEnquiryDoc,
   toggleAdDoc,
+  toggleArticleFeaturedDoc,
 } from './lib/db';
 import { ADMIN_EMAIL, supabase } from './lib/supabase';
 import type {
@@ -326,7 +327,7 @@ export default function App() {
 
   const carouselItems = useMemo(() => {
     const featured = publicArticles.filter((a) => a.isFeatured);
-    return (featured.length >= 3 ? featured : publicArticles).slice(0, 4);
+    return (featured.length > 0 ? featured : publicArticles).slice(0, 6);
   }, [publicArticles]);
 
   const latestItems = useMemo(
@@ -339,7 +340,7 @@ export default function App() {
 
   const featuredItems = useMemo(() => {
     const list = publicArticles.filter((a) => a.isFeatured);
-    return (list.length ? list : publicArticles).slice(0, 4);
+    return (list.length > 0 ? list : publicArticles).slice(0, 6);
   }, [publicArticles]);
 
   const trendingItems = useMemo(
@@ -409,6 +410,26 @@ export default function App() {
               setToast('Article deleted');
             } catch (err) {
               setToast(formatActionError(err, 'Failed to delete article.'));
+            }
+          }}
+          onToggleFeatured={async (id) => {
+            const target = articles.find((item) => item.id === id);
+            if (!target) return;
+            const nextFeatured = !target.isFeatured;
+            try {
+              await toggleArticleFeaturedDoc(id, nextFeatured);
+              setArticles((prev) =>
+                prev.map((item) =>
+                  item.id === id ? { ...item, isFeatured: nextFeatured } : item
+                )
+              );
+              setToast(
+                nextFeatured
+                  ? 'Added to homepage highlights'
+                  : 'Removed from homepage highlights'
+              );
+            } catch (err) {
+              setToast(formatActionError(err, 'Failed to update highlight.'));
             }
           }}
           onAddPhoto={async (photo) => {
