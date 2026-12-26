@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
+import type { User } from '@supabase/supabase-js';
 import { AdminDashboard } from './components/AdminDashboard';
 import { AdminLoginGate } from './components/AdminLoginGate';
 import { ArticleView } from './components/ArticleView';
@@ -56,7 +56,7 @@ import {
   submitEnquiryDoc,
   toggleAdDoc,
 } from './lib/db';
-import { ADMIN_BOOTSTRAP_EMAIL, auth, testConnection } from './lib/firebase';
+import { ADMIN_EMAIL, supabase } from './lib/supabase';
 import type {
   AdEnquiry,
   AdItem,
@@ -109,30 +109,17 @@ function loadJson<T>(key: string, fallback: T): T {
 
 function formatActionError(err: unknown, fallback: string): string {
   const raw = err instanceof Error ? err.message : String(err);
-  if (raw.includes('Quota exceeded')) {
-    return 'Database daily quota exceeded. Quota resets at midnight Pacific time.';
-  }
-  if (raw.includes('Missing or insufficient permissions') || raw.includes('permission-denied')) {
-    return `Permission denied. Please sign in with the authorized editor account (${ADMIN_BOOTSTRAP_EMAIL}).`;
-  }
-  if (raw.includes('Please sign in')) {
+  if (raw.includes('SUPABASE_SCHEMA_MISSING')) {
     return raw;
   }
-  try {
-    const parsed = JSON.parse(raw) as { error?: string };
-    if (parsed.error?.includes('Quota exceeded')) {
-      return 'Database daily quota exceeded. Quota resets at midnight Pacific time.';
-    }
-    if (
-      parsed.error?.includes('Missing or insufficient permissions') ||
-      parsed.error?.includes('permission-denied')
-    ) {
-      return `Permission denied. Please sign in with the authorized editor account (${ADMIN_BOOTSTRAP_EMAIL}).`;
-    }
-  } catch {
-    // Plain error message
+  if (
+    raw.includes('Permission denied') ||
+    raw.includes('row-level security') ||
+    raw.includes('permission-denied')
+  ) {
+    return `Permission denied. Please sign in with the authorized editor account (${ADMIN_EMAIL}).`;
   }
-  return fallback;
+  return raw || fallback;
 }
 
 export default function App() {
@@ -165,14 +152,25 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
 
   useEffect(() => {
-    void testConnection();
-    const unsub = onAuthStateChanged(auth, (user) => {
-      setAuthUser(user);
+    let active = true;
+    void supabase.auth.getSession().then(({ data }) => {
+      if (!active) return;
+      setAuthUser(data.session?.user ?? null);
+      setAuthReady(true);
+    });
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!active) return;
+      setAuthUser(session?.user ?? null);
       setAuthReady(true);
       setAdminPermissionError(null);
       setAdminVerified(false);
     });
-    return unsub;
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
   }, []);
 
   const loadPublicData = useCallback(async () => {
@@ -193,7 +191,10 @@ export default function App() {
         setSettings(siteCfg);
       }
     } catch (err) {
-      setToast(formatActionError(err, 'Could not load content from database.'));
+      const msg = formatActionError(err, 'Could not load content from database.');
+      if (!msg.includes('SUPABASE_SCHEMA_MISSING')) {
+        setToast(msg);
+      }
     } finally {
       setLoadingPublic(false);
     }
@@ -237,7 +238,7 @@ export default function App() {
   }, [loadPublicData]);
 
   useEffect(() => {
-    if (route.name === 'admin' && authReady && authUser && authUser.emailVerified) {
+    if (route.name === 'admin' && authReady && authUser) {
       void loadAdminData();
     }
   }, [route.name, authReady, authUser, loadAdminData]);
@@ -382,7 +383,7 @@ export default function App() {
                   ? [record, ...prev]
                   : prev.map((item) => (item.id === record.id ? record : item))
               );
-              setToast('Article saved to Cloud Firestore');
+              setToast('Article saved to Supabase');
             } catch (err) {
               setToast(formatActionError(err, 'Failed to save article.'));
             }
@@ -400,7 +401,7 @@ export default function App() {
             try {
               await addPhotoDoc(photo);
               setPhotos((prev) => [photo, ...prev]);
-              setToast('Photo saved to Cloud Firestore');
+              setToast('Photo saved to Supabase');
             } catch (err) {
               setToast(formatActionError(err, 'Failed to upload photo.'));
             }
@@ -509,8 +510,9 @@ export default function App() {
             void loadPublicData();
           }}
           onSignOut={() => {
-            void signOut(auth);
+            void supabase.auth.signOut();
             setEnquiries([]);
+            setAdminVerified(false);
             setAdminPermissionError(null);
             navigate('#/');
             void loadPublicData();
