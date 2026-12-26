@@ -8,7 +8,9 @@ interface AdminLoginGateProps {
   siteTitle: string;
   authUser: User | null;
   authReady: boolean;
+  checkingAccess?: boolean;
   permissionError?: string | null;
+  onRetry?: () => void;
   onBack: () => void;
 }
 
@@ -16,7 +18,9 @@ export function AdminLoginGate({
   siteTitle,
   authUser,
   authReady,
+  checkingAccess = false,
   permissionError,
+  onRetry,
   onBack,
 }: AdminLoginGateProps) {
   const [error, setError] = useState('');
@@ -34,12 +38,22 @@ export function AdminLoginGate({
         setError('Sign-in window was closed. Please try again.');
       } else if (code === 'auth/popup-blocked') {
         setError('Popup was blocked by your browser. Please allow popups and try again.');
+      } else if (code === 'auth/unauthorized-domain') {
+        setError('This website domain is not authorized in Firebase Authentication yet.');
+      } else if (code === 'auth/network-request-failed') {
+        setError('Network error during sign-in. Please check your connection and try again.');
       } else {
         setError('Could not sign in with Google. Please try again.');
       }
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const handleSwitchAccount = async () => {
+    setError('');
+    await signOut(auth);
+    await handleGoogleSignIn();
   };
 
   return (
@@ -60,7 +74,7 @@ export function AdminLoginGate({
           </div>
           <h1 className="headline mt-5 text-2xl font-bold text-white">Admin Sign In</h1>
           <p className="mt-1 text-xs text-white/70">
-            Sign in with your verified editor account to manage your live Cloud Firestore database.
+            One-click sign-in to manage your live Cloud Firestore newspaper.
           </p>
         </div>
 
@@ -69,24 +83,41 @@ export function AdminLoginGate({
             <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-navy" aria-hidden="true" />
             <span>
               Continue with <strong className="font-semibold text-navy">{ADMIN_BOOTSTRAP_EMAIL}</strong>.
-              This works directly on both preview and published websites with no backend server errors.
+              No password or extra setup is needed.
             </span>
           </div>
+
+          {authUser && checkingAccess && !permissionError && (
+            <p className="rounded-sm border border-navy/12 bg-paper/50 p-3.5 text-xs font-medium text-navy">
+              Opening newsroom for <strong>{authUser.email}</strong>...
+            </p>
+          )}
 
           {authUser && permissionError && (
             <div className="space-y-2 rounded-sm border border-red-200 bg-red-50 p-3.5 text-xs text-red-800">
               <p>
-                Signed in as <strong>{authUser.email}</strong>, which does not have editor access.
-                Please switch to <strong>{ADMIN_BOOTSTRAP_EMAIL}</strong>.
+                Signed in as <strong>{authUser.email}</strong>. Please switch to{' '}
+                <strong>{ADMIN_BOOTSTRAP_EMAIL}</strong>.
               </p>
-              <button
-                type="button"
-                onClick={() => void signOut(auth)}
-                className="inline-flex items-center gap-1.5 font-semibold text-red-900 underline underline-offset-2"
-              >
-                <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-                Switch Google account
-              </button>
+              <div className="flex flex-wrap items-center gap-4 pt-0.5">
+                {onRetry && (
+                  <button
+                    type="button"
+                    onClick={onRetry}
+                    className="font-semibold text-red-900 underline underline-offset-2"
+                  >
+                    Retry
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleSwitchAccount}
+                  className="inline-flex items-center gap-1.5 font-semibold text-red-900 underline underline-offset-2"
+                >
+                  <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                  Switch Google account
+                </button>
+              </div>
             </div>
           )}
 
@@ -94,7 +125,7 @@ export function AdminLoginGate({
             <p className="text-xs font-medium leading-relaxed text-red-700">{error}</p>
           )}
 
-          {!authUser && (
+          {!authUser ? (
             <button
               type="button"
               onClick={handleGoogleSignIn}
@@ -114,6 +145,16 @@ export function AdminLoginGate({
                     ? 'Loading...'
                     : 'Sign in with Google'}
               </span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={handleSwitchAccount}
+              disabled={submitting}
+              className="flex h-10 w-full items-center justify-center gap-2 rounded-sm border border-navy/20 text-xs font-semibold text-navy transition-colors hover:bg-paper disabled:opacity-60"
+            >
+              <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Switch Google account</span>
             </button>
           )}
 

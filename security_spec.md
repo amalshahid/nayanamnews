@@ -2,7 +2,7 @@
 
 ## 1. Data Invariants
 1. **Default Deny**: No path outside `/articles`, `/breaking`, `/photos`, `/ads`, `/enquiries`, `/settings`, and `/admins` allows reads or writes.
-2. **Verified Admin Gate**: Every editorial write (articles, breaking ticker, photos, ads, settings) and every read/delete of advertising enquiries requires `request.auth != null`, `request.auth.token.email_verified == true`, and either the runtime bootstrap admin email (`iamfadhilft@gmail.com`) or an existing `/admins/{uid}` document.
+2. **Verified Admin Gate**: Every editorial write (articles, breaking ticker, photos, ads, settings) and every read/delete of advertising enquiries requires `request.auth != null`, `request.auth.token.email_verified == true`, and either the runtime bootstrap admin email (`sidrafriends25@gmail.com`) or an existing `/admins/{uid}` document.
 3. **Draft & Inactive Isolation**: Non-admin visitors can only `get` or `list` articles where `status == 'published'` and ads where `active == true`. Draft articles and paused ads are strictly admin-only.
 4. **PII Isolation on Enquiries**: Anyone may submit an advertising enquiry (`create`) on `/enquiries/{enquiryId}` with strictly validated fields and a server timestamp (`createdAt == request.time`), but `get`, `list`, and `delete` are strictly restricted to verified admins. Updates are always forbidden.
 5. **Immutable Ownership & Timestamps**: On `create`, `ownerId` must equal `request.auth.uid` and `createdAt == request.time`. On `update`, `ownerId` and `createdAt` must equal `existing()` values and `updatedAt == request.time`.
@@ -12,7 +12,7 @@
 
 ## 2. The "Dirty Dozen" Attack Payloads
 1. **Unauthenticated Article Create**: Anonymous caller creates `/articles/art-evil` -> `PERMISSION_DENIED`.
-2. **Email Spoofing Admin Bypass**: Token has `email: 'iamfadhilft@gmail.com'` and `email_verified: false` -> `PERMISSION_DENIED`.
+2. **Email Spoofing Admin Bypass**: Token has `email: 'sidrafriends25@gmail.com'` and `email_verified: false` -> `PERMISSION_DENIED`.
 3. **Draft Article Exfiltration (`get`)**: Public user requests `/articles/draft-1` where `status == 'draft'` -> `PERMISSION_DENIED`.
 4. **Unscoped Article List Scraping**: Public user queries `/articles` without `where('status', '==', 'published')` -> `PERMISSION_DENIED`.
 5. **Shadow Field Injection on Create**: Admin creates article with extra ghost field `isVerified: true` -> `PERMISSION_DENIED`.

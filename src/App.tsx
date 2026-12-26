@@ -56,7 +56,7 @@ import {
   submitEnquiryDoc,
   toggleAdDoc,
 } from './lib/db';
-import { auth, testConnection } from './lib/firebase';
+import { ADMIN_BOOTSTRAP_EMAIL, auth, testConnection } from './lib/firebase';
 import type {
   AdEnquiry,
   AdItem,
@@ -113,7 +113,7 @@ function formatActionError(err: unknown, fallback: string): string {
     return 'Database daily quota exceeded. Quota resets at midnight Pacific time.';
   }
   if (raw.includes('Missing or insufficient permissions') || raw.includes('permission-denied')) {
-    return 'Permission denied. Please sign in with the authorized editor account (iamfadhilft@gmail.com).';
+    return `Permission denied. Please sign in with the authorized editor account (${ADMIN_BOOTSTRAP_EMAIL}).`;
   }
   if (raw.includes('Please sign in')) {
     return raw;
@@ -127,7 +127,7 @@ function formatActionError(err: unknown, fallback: string): string {
       parsed.error?.includes('Missing or insufficient permissions') ||
       parsed.error?.includes('permission-denied')
     ) {
-      return 'Permission denied. Please sign in with the authorized editor account (iamfadhilft@gmail.com).';
+      return `Permission denied. Please sign in with the authorized editor account (${ADMIN_BOOTSTRAP_EMAIL}).`;
     }
   } catch {
     // Plain error message
@@ -159,6 +159,8 @@ export default function App() {
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [adminPermissionError, setAdminPermissionError] = useState<string | null>(null);
+  const [adminChecking, setAdminChecking] = useState(false);
+  const [adminVerified, setAdminVerified] = useState(false);
   const [loadingPublic, setLoadingPublic] = useState(true);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -168,6 +170,7 @@ export default function App() {
       setAuthUser(user);
       setAuthReady(true);
       setAdminPermissionError(null);
+      setAdminVerified(false);
     });
     return unsub;
   }, []);
@@ -197,6 +200,8 @@ export default function App() {
   }, []);
 
   const loadAdminData = useCallback(async () => {
+    setAdminChecking(true);
+    setAdminPermissionError(null);
     try {
       const [allArticles, allAds, allEnquiries, pubBreaking, pubPhotos, siteCfg] =
         await Promise.all([
@@ -215,13 +220,15 @@ export default function App() {
       if (siteCfg) {
         setSettings(siteCfg);
       }
+      setAdminVerified(true);
       setAdminPermissionError(null);
     } catch (err) {
       const msg = formatActionError(err, 'Could not load admin records from database.');
-      if (msg.includes('Permission denied')) {
-        setAdminPermissionError(msg);
-      }
+      setAdminVerified(false);
+      setAdminPermissionError(msg);
       setToast(msg);
+    } finally {
+      setAdminChecking(false);
     }
   }, []);
 
@@ -230,7 +237,7 @@ export default function App() {
   }, [loadPublicData]);
 
   useEffect(() => {
-    if (route.name === 'admin' && authReady && authUser) {
+    if (route.name === 'admin' && authReady && authUser && authUser.emailVerified) {
       void loadAdminData();
     }
   }, [route.name, authReady, authUser, loadAdminData]);
@@ -342,13 +349,15 @@ export default function App() {
   }, [publicArticles, currentArticle]);
 
   if (route.name === 'admin') {
-    if (!authReady || !authUser || adminPermissionError) {
+    if (!authReady || !authUser || !adminVerified || adminPermissionError) {
       return (
         <AdminLoginGate
           siteTitle={settings.siteTitle}
           authUser={authUser}
           authReady={authReady}
+          checkingAccess={adminChecking}
           permissionError={adminPermissionError}
+          onRetry={authUser ? () => void loadAdminData() : undefined}
           onBack={() => navigate('#/')}
         />
       );
