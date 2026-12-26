@@ -71,7 +71,7 @@ interface AdminDashboardProps {
 const SIDEBAR_ITEMS: { id: AdminSection; label: string; icon: typeof LayoutGrid }[] = [
   { id: 'overview', label: 'Overview', icon: LayoutGrid },
   { id: 'news', label: 'News', icon: Newspaper },
-  { id: 'photos', label: 'Photos', icon: ImageIcon },
+  { id: 'photos', label: 'E-Paper', icon: ImageIcon },
   { id: 'ads', label: 'Advertisements', icon: Megaphone },
   { id: 'categories', label: 'Categories', icon: Layers },
   { id: 'translations', label: 'Translations', icon: Languages },
@@ -457,7 +457,7 @@ export function AdminDashboard({
 
                 <div className="rounded-sm border border-navy/10 bg-white p-5">
                   <div className="flex items-center justify-between text-[10px] font-semibold tracking-[0.14em] text-ink/50 uppercase">
-                    <span>Photos</span>
+                    <span>E-Paper</span>
                     <ImageIcon className="h-4 w-4 text-gold-600" aria-hidden="true" />
                   </div>
                   <p className="headline mt-4 tabular-nums text-3xl font-bold text-navy">
@@ -723,9 +723,9 @@ export function AdminDashboard({
             <div className="space-y-6">
               <div>
                 <p className="text-[11px] font-semibold tracking-[0.18em] text-gold-600 uppercase">
-                  Media Library
+                  Digital Edition
                 </p>
-                <h1 className="headline mt-1 text-3xl font-bold text-navy">Photos & Albums</h1>
+                <h1 className="headline mt-1 text-3xl font-bold text-navy">E-Paper</h1>
               </div>
 
               <form
@@ -755,26 +755,26 @@ export function AdminDashboard({
                   <input
                     value={photoCaption}
                     onChange={(e) => setPhotoCaption(e.target.value)}
-                    placeholder="Photo caption..."
+                    placeholder="E-Paper title or page..."
                     required
                     className="h-10 rounded-sm border border-navy/15 px-3 text-sm sm:col-span-2"
                   />
                   <input
                     value={photoLocation}
                     onChange={(e) => setPhotoLocation(e.target.value)}
-                    placeholder="Location"
+                    placeholder="Location / Edition"
                     className="h-10 rounded-sm border border-navy/15 px-3 text-sm"
                   />
                   <input
                     value={photoAlbum}
                     onChange={(e) => setPhotoAlbum(e.target.value)}
-                    placeholder="Album name"
+                    placeholder="Edition / Issue name"
                     className="h-10 rounded-sm border border-navy/15 px-3 text-sm"
                   />
                 </div>
                 <div className="grid gap-4 lg:grid-cols-[1fr_220px_auto] items-end">
                   <ImageUploadField
-                    label="Photo File"
+                    label="E-Paper Page Image"
                     value={photoUrl}
                     onChange={setPhotoUrl}
                     required
@@ -799,16 +799,16 @@ export function AdminDashboard({
                     className="inline-flex h-10 items-center justify-center gap-2 rounded-sm bg-navy px-5 text-xs font-semibold text-gold hover:bg-navy-700 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <Plus className="h-4 w-4" aria-hidden="true" />
-                    Add Photo
+                    Add E-Paper
                   </button>
                 </div>
               </form>
 
               {photos.length === 0 ? (
                 <div className="rounded-sm border border-dashed border-navy/20 bg-white px-6 py-12 text-center">
-                  <p className="text-sm font-semibold text-navy">No photos uploaded yet</p>
+                  <p className="text-sm font-semibold text-navy">No e-paper pages uploaded yet</p>
                   <p className="mt-1 text-xs text-ink/50">
-                    Use the form above to upload your first editorial photograph.
+                    Use the form above to upload your first e-paper page.
                   </p>
                 </div>
               ) : (
@@ -905,7 +905,7 @@ export function AdminDashboard({
                       label="Ad Banner Image"
                       value={adImageUrl}
                       onChange={setAdImageUrl}
-                      helperText="Optional creative banner file"
+                      helperText="Homepage Banner shows in the main home area, Sidebar Slot on the side column, Category Sponsor on the News page."
                     />
                     <div className="grid gap-3 sm:grid-cols-2">
                       <select

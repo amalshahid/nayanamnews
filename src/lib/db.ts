@@ -134,7 +134,7 @@ function mapEnquiryRow(row: Record<string, unknown>): AdEnquiry {
 function mapSettingsRow(row: Record<string, unknown>): SiteSettings {
   const lang = String(row.default_lang || 'ml');
   return {
-    siteTitle: String(row.site_title || 'NAYANAM'),
+    siteTitle: String(row.site_title || 'നയനം'),
     editorName: String(row.editor_name || 'Sidra Editor'),
     editorEmail: String(row.editor_email || 'sidrafriends25@gmail.com'),
     contactEmail: String(row.contact_email || 'sidrafriends25@gmail.com'),

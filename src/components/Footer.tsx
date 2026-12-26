@@ -159,7 +159,7 @@ export function Footer({ lang, onLangChange, onNavigate }: FooterProps) {
       <div className="border-t border-white/12">
         <div className="wrap flex flex-col items-center justify-between gap-3 py-5 text-xs text-white/55 sm:flex-row">
           <p>
-            © {year} NAYANAM · {BRAND_CONTACT.publisher}. {t(lang, 'copyright')}
+            © {year} നയനം · {BRAND_CONTACT.publisher}. {t(lang, 'copyright')}
           </p>
           <div className="flex items-center gap-4">
             <a href="#/privacy" onClick={linkClick('#/privacy')} className="hover:text-gold">

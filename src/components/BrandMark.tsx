@@ -18,7 +18,7 @@ export function LogoIcon({ size = 'md', className = '' }: LogoIconProps) {
     >
       <img
         src={LOGO_SRC}
-        alt="NAYANAM logo"
+        alt="നയനം logo"
         className="pointer-events-none absolute -top-[16%] -left-[5%] h-[172%] w-auto max-w-none select-none"
       />
     </span>
@@ -36,10 +36,10 @@ export function BrandMark({ tone = 'dark' }: BrandMarkProps) {
     <span className="inline-flex shrink-0 items-center gap-2.5 whitespace-nowrap">
       <LogoIcon size="sm" />
       <span
-        className={`headline text-[21px] font-bold tracking-[0.06em] ${textColor}`}
-        style={{ fontFamily: 'var(--font-heading)' }}
+        className={`text-[22px] font-bold leading-none ${textColor}`}
+        style={{ fontFamily: 'var(--font-body)' }}
       >
-        NAYANAM
+        നയനം
       </span>
     </span>
   );

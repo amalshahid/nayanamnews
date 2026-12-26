@@ -17,7 +17,7 @@ export const INITIAL_ENQUIRIES: AdEnquiry[] = [];
 export const INITIAL_SETTINGS: SiteSettings = {
   editorName: 'Sidra Editor',
   editorEmail: 'sidrafriends25@gmail.com',
-  siteTitle: 'NAYANAM',
+  siteTitle: 'നയനം',
   contactEmail: 'sidrafriends25@gmail.com',
   contactPhone: '+91 77367 09177',
   defaultLang: 'ml',

@@ -74,7 +74,7 @@ export function Header({ lang, route, onLangChange, onNavigate }: HeaderProps) {
             onNavigate('#/');
           }}
           className="shrink-0 whitespace-nowrap"
-          aria-label="NAYANAM home"
+          aria-label="നയനം home"
         >
           <BrandMark tone="dark" />
         </a>

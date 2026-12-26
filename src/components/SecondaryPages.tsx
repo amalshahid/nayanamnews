@@ -16,12 +16,14 @@ import {
   localizeText,
   t,
 } from '../data/i18n';
-import type { Article, Lang, PhotoItem } from '../types';
+import type { AdItem, Article, Lang, PhotoItem } from '../types';
+import { AdBannerSlot } from './AdSlots';
 import { EditorialImage } from './EditorialImage';
-import { CategoryRibbon, NewsCard, SectionHeading } from './HomeSections';
+import { NewsCard, SectionHeading } from './HomeSections';
 
 interface ArchivePageProps {
   articles: Article[];
+  sponsorAds?: AdItem[];
   activeCategory: string | null;
   savedSlugs: string[];
   lang: Lang;
@@ -30,6 +32,7 @@ interface ArchivePageProps {
 
 export function NewsArchivePage({
   articles,
+  sponsorAds = [],
   activeCategory,
   savedSlugs,
   lang,
@@ -51,8 +54,15 @@ export function NewsArchivePage({
 
   return (
     <div>
-      <CategoryRibbon activeSlug={activeCategory} lang={lang} onNavigate={onNavigate} />
       <div className="wrap py-10 lg:py-12">
+        {sponsorAds.length > 0 && (
+          <AdBannerSlot
+            ads={sponsorAds}
+            lang={lang}
+            onNavigate={onNavigate}
+            className="mb-8"
+          />
+        )}
         <div className="mb-8 flex flex-wrap items-end justify-between gap-4 border-b border-navy/20 pb-4">
           <div>
             <p className="mb-1 text-xs font-semibold tracking-wider text-gold-600">
@@ -146,15 +156,15 @@ export function PhotosPage({ photos, lang }: PhotosPageProps) {
 
   return (
     <div className="wrap py-10 lg:py-12">
-      <SectionHeading eyebrow="NAYANAM" title={t(lang, 'latest_photos')} />
+      <SectionHeading eyebrow="നയനം" title={t(lang, 'latest_photos')} />
 
       {photos.length === 0 ? (
         <div className="border border-dashed border-navy/20 py-16 text-center">
           <p className="headline text-xl font-bold text-navy">{t(lang, 'no_results')}</p>
           <p className="mt-2 text-sm text-ink/60">
             {lang === 'ml'
-              ? 'പ്രസിദ്ധീകരിച്ച ചിത്രങ്ങൾ ഇവിടെ കാണാം.'
-              : 'Uploaded photos will appear here once published from the newsroom.'}
+              ? 'പ്രസിദ്ധീകരിച്ച ഇ-പേപ്പർ പതിപ്പുകൾ ഇവിടെ കാണാം.'
+              : 'Uploaded e-paper pages will appear here once published from the newsroom.'}
           </p>
         </div>
       ) : (
@@ -301,7 +311,7 @@ export function SearchPage({ articles, initialQuery, lang, onNavigate }: SearchP
     <div className="wrap py-10 lg:py-12">
       <div className="mb-8 border-b border-navy/20 pb-6">
         <p className="mb-1 text-xs font-semibold tracking-wider text-gold-600">
-          NAYANAM
+          നയനം
         </p>
         <h1 className="headline text-3xl font-bold text-navy">{t(lang, 'search')}</h1>
         <div className="mt-5 flex max-w-2xl items-center gap-3 rounded-sm border border-navy/20 bg-paper px-4">
@@ -417,6 +427,12 @@ export function AboutPage({ lang }: { lang: Lang }) {
   );
 }
 
+const PLACEMENT_LABELS: Record<string, string> = {
+  homepage_banner: 'Homepage Feature Banner',
+  sidebar: 'Article Sidebar Slot',
+  category_sponsor: 'Category Header Sponsorship',
+};
+
 export function AdvertisePage({
   lang,
   onSubmitEnquiry,
@@ -435,26 +451,77 @@ export function AdvertisePage({
   const [organization, setOrganization] = useState('');
   const [placement, setPlacement] = useState('homepage_banner');
   const [message, setMessage] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const [mailDelivered, setMailDelivered] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const placementLabel = PLACEMENT_LABELS[placement] || placement;
+  const mailtoHref = `mailto:${BRAND_CONTACT.email}?subject=${encodeURIComponent(
+    `Ad Enquiry — ${placementLabel} (${name.trim() || 'Visitor'})`
+  )}&body=${encodeURIComponent(
+    [
+      `Name: ${name.trim()}`,
+      `Email: ${email.trim()}`,
+      `Organization: ${organization.trim() || '-'}`,
+      `Placement: ${placementLabel}`,
+      '',
+      message.trim(),
+    ].join('\n')
+  )}`;
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim() || !email.trim()) return;
-    onSubmitEnquiry?.({
+    if (!name.trim() || !email.trim() || submitting) return;
+    setSubmitting(true);
+
+    const payload = {
       name: name.trim(),
       email: email.trim(),
       organization: organization.trim(),
       placement,
       message: message.trim(),
-    });
-    setSubmitted(true);
+    };
+
+    onSubmitEnquiry?.(payload);
+
+    let sentEmail = false;
+    try {
+      const res = await fetch(
+        `https://formsubmit.co/ajax/${encodeURIComponent(BRAND_CONTACT.email)}`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          },
+          body: JSON.stringify({
+            _subject: `NAYANAM Ad Enquiry — ${placementLabel}`,
+            _replyto: payload.email,
+            _template: 'table',
+            _captcha: 'false',
+            Name: payload.name,
+            Email: payload.email,
+            Organization: payload.organization || '-',
+            Placement: placementLabel,
+            Message: payload.message || '-',
+          }),
+        }
+      );
+      sentEmail = res.ok;
+    } catch {
+      sentEmail = false;
+    } finally {
+      setMailDelivered(sentEmail);
+      setSubmitting(false);
+      setSubmitted(true);
+    }
   };
 
   return (
     <div className="wrap py-12 lg:py-16">
       <div className="grid gap-12 lg:grid-cols-[1fr_1fr] items-start">
         <div>
-          <p className="text-xs font-semibold tracking-wider text-gold-600">NAYANAM</p>
+          <p className="text-xs font-semibold tracking-wider text-gold-600">നയനം</p>
           <h1 className="headline mt-2 text-3xl font-bold text-navy sm:text-4xl">
             {t(lang, 'advertise_with_us')}
           </h1>
@@ -498,19 +565,33 @@ export function AdvertisePage({
               <CheckCircle2 className="mx-auto h-10 w-10 text-navy" aria-hidden="true" />
               <h2 className="headline mt-4 text-2xl font-bold text-navy">Inquiry Received</h2>
               <p className="mt-2 text-sm text-ink/75">{t(lang, 'inquiry_sent')}</p>
-              <button
-                type="button"
-                onClick={() => {
-                  setSubmitted(false);
-                  setName('');
-                  setEmail('');
-                  setOrganization('');
-                  setMessage('');
-                }}
-                className="mt-6 rounded-sm bg-navy px-5 py-2.5 text-xs font-semibold text-gold hover:bg-navy-700"
-              >
-                Send another inquiry
-              </button>
+              <p className="mt-1.5 text-xs text-ink/55">
+                {mailDelivered
+                  ? `Forwarded to ${BRAND_CONTACT.email}.`
+                  : `Saved for ${BRAND_CONTACT.email}.`}
+              </p>
+              <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+                <a
+                  href={mailtoHref}
+                  className="rounded-sm border border-navy/25 bg-white px-4 py-2.5 text-xs font-semibold text-navy transition-colors hover:bg-paper"
+                >
+                  Open in Email App
+                </a>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSubmitted(false);
+                    setMailDelivered(false);
+                    setName('');
+                    setEmail('');
+                    setOrganization('');
+                    setMessage('');
+                  }}
+                  className="rounded-sm bg-navy px-5 py-2.5 text-xs font-semibold text-gold hover:bg-navy-700"
+                >
+                  Send another inquiry
+                </button>
+              </div>
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-4">
@@ -570,9 +651,10 @@ export function AdvertisePage({
               </div>
               <button
                 type="submit"
-                className="h-11 w-full rounded-sm bg-navy text-xs font-semibold tracking-wide text-gold transition-colors hover:bg-navy-700"
+                disabled={submitting}
+                className="h-11 w-full rounded-sm bg-navy text-xs font-semibold tracking-wide text-gold transition-colors hover:bg-navy-700 disabled:opacity-60"
               >
-                {t(lang, 'submit_inquiry')}
+                {submitting ? 'Sending...' : t(lang, 'submit_inquiry')}
               </button>
             </form>
           )}
@@ -587,7 +669,7 @@ export function PolicyPage({ mode, lang }: { mode: 'privacy' | 'terms'; lang: La
   return (
     <div className="wrap py-12 lg:py-16">
       <div className="mx-auto max-w-3xl">
-        <p className="text-xs font-semibold tracking-wider text-gold-600">NAYANAM</p>
+        <p className="text-xs font-semibold tracking-wider text-gold-600">നയനം</p>
         <h1 className="headline mt-2 text-3xl font-bold text-navy sm:text-4xl">
           {t(lang, isPrivacy ? 'privacy' : 'terms')}
         </h1>

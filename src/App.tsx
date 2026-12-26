@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
+import { AdBannerSlot, AdSidebarSlot } from './components/AdSlots';
 import { AdminDashboard } from './components/AdminDashboard';
 import { AdminLoginGate } from './components/AdminLoginGate';
 import { ArticleView } from './components/ArticleView';
@@ -7,7 +8,6 @@ import { Footer } from './components/Footer';
 import { Header } from './components/Header';
 import {
   BreakingTicker,
-  CategoryRibbon,
   FeaturedSpotlight,
   HeroCarousel,
   NewsCard,
@@ -310,6 +310,20 @@ export default function App() {
     [articles]
   );
 
+  const activeAds = useMemo(() => ads.filter((a) => a.active), [ads]);
+  const mainBannerAds = useMemo(
+    () => activeAds.filter((a) => a.position === 'homepage_banner'),
+    [activeAds]
+  );
+  const sidebarAds = useMemo(
+    () => activeAds.filter((a) => a.position === 'sidebar'),
+    [activeAds]
+  );
+  const categoryAds = useMemo(
+    () => activeAds.filter((a) => a.position === 'category_sponsor'),
+    [activeAds]
+  );
+
   const carouselItems = useMemo(() => {
     const featured = publicArticles.filter((a) => a.isFeatured);
     return (featured.length >= 3 ? featured : publicArticles).slice(0, 4);
@@ -401,7 +415,7 @@ export default function App() {
             try {
               await addPhotoDoc(photo);
               setPhotos((prev) => [photo, ...prev]);
-              setToast('Photo saved to Supabase');
+              setToast('E-Paper saved to Supabase');
             } catch (err) {
               setToast(formatActionError(err, 'Failed to upload photo.'));
             }
@@ -541,11 +555,12 @@ export default function App() {
           <>
             <BreakingTicker items={breaking} lang={lang} onNavigate={navigate} />
             <HeroCarousel items={carouselItems} lang={lang} onNavigate={navigate} />
-            <CategoryRibbon activeSlug={null} lang={lang} onNavigate={navigate} />
 
             <div className="wrap py-10 lg:py-14">
               <div className="grid gap-12 lg:grid-cols-[minmax(0,1fr)_320px]">
                 <div className="space-y-14">
+                  <AdBannerSlot ads={mainBannerAds} lang={lang} onNavigate={navigate} />
+
                   <section>
                     <SectionHeading
                       eyebrow={settings.siteTitle}
@@ -611,6 +626,7 @@ export default function App() {
                 </div>
 
                 <aside className="space-y-8">
+                  <AdSidebarSlot ads={sidebarAds} lang={lang} onNavigate={navigate} />
                   <TrendingSidebar
                     items={trendingItems}
                     lang={lang}
@@ -626,6 +642,7 @@ export default function App() {
         {(route.name === 'news' || route.name === 'category') && (
           <NewsArchivePage
             articles={publicArticles}
+            sponsorAds={categoryAds}
             activeCategory={route.name === 'category' ? route.slug : null}
             savedSlugs={savedSlugs}
             lang={lang}

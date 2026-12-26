@@ -168,3 +168,11 @@ create policy "Admin writes settings"
   on public.settings for all
   using (public.is_nayanam_admin())
   with check (public.is_nayanam_admin());
+
+-- Explicit role privileges (RLS policies above still restrict every row)
+grant usage on schema public to anon, authenticated;
+grant execute on function public.is_nayanam_admin() to anon, authenticated;
+grant select on public.articles, public.breaking, public.photos, public.ads, public.settings to anon, authenticated;
+grant insert on public.enquiries to anon, authenticated;
+grant insert, update, delete on public.articles, public.breaking, public.photos, public.ads, public.settings to authenticated;
+grant select, delete on public.enquiries to authenticated;
